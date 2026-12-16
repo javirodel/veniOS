@@ -1,15 +1,26 @@
 {
   "name": "catholic-os",
   "version": "1.0.0",
-  "description": "Catholic OS - PWA personal",
+  "description": "Catholic OS - Progressive Web App (PWA) para el rezo y la meditación del Santo Rosario",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
-  "keywords": [],
-  "author": "",
+  "keywords": [
+    "santo-rosario",
+    "rosario",
+    "catolico",
+    "oracion",
+    "pwa",
+    "offline"
+  ],
+  "homepage": "https://javirodel.github.io/Catholic_os/",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/javirodel/Catholic_os.git"
+  },
   "license": "GPL-3.0-only",
   "type": "module",
   "dependencies": {

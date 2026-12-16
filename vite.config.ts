@@ -18,7 +18,8 @@ export default defineConfig({
       manifest: {
         name: 'Catholic OS',
         short_name: 'Catholic OS',
-        description: 'Rosario personal, sencillo y sin conexión.',
+        description:
+          'Devocionario católico sencillo y sin conexión: Santo Rosario, Secuencia de Pentecostés y Letanías de la Humildad.',
         lang: 'es-ES',
         start_url: './',
         scope: './',
@@ -32,7 +33,7 @@ export default defineConfig({
         ],
       },
       workbox: {
-        globPatterns: ['**/*.{js,css,html,svg,png,webmanifest}'],
+        globPatterns: ['**/*.{js,css,html}'],
         cleanupOutdatedCaches: true,
         clientsClaim: true,
         skipWaiting: true,

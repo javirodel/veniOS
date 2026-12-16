@@ -1,11 +1,45 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import {
+  LITANY_OF_HUMILITY,
+  PENTECOST_SEQUENCE,
+  PRAYER_NAV_ITEMS,
+  type LitanyGroup,
+  type PrayerViewId,
+} from './devotions';
 import { getTodayRosary, PRAYERS, type Mystery, type Prayer } from './rosary';
 
 const STORAGE_PREFIX = 'catholic-os:rosario:';
 const THEME_STORAGE_KEY = 'catholic-os:theme';
+const ACTIVE_PRAYER_STORAGE_KEY = 'catholic-os:active-prayer';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'] as const;
 
 export type Theme = 'dark' | 'light';
+
+function isPrayerViewId(value: string | null | undefined): value is PrayerViewId {
+  return value === 'rosario' || value === 'pentecostes' || value === 'humildad';
+}
+
+function getPrayerFromHash(): PrayerViewId | null {
+  if (typeof window === 'undefined') return null;
+  const hash = window.location.hash.replace(/^#/, '');
+  return isPrayerViewId(hash) ? hash : null;
+}
+
+function getInitialPrayer(): PrayerViewId {
+  const fromHash = getPrayerFromHash();
+  if (fromHash) return fromHash;
+  try {
+    const saved = localStorage.getItem(ACTIVE_PRAYER_STORAGE_KEY);
+    if (isPrayerViewId(saved)) return saved;
+  } catch {
+    // ignorar
+  }
+  return 'rosario';
+}
+
+function getDefaultDevotionStep(prayer: Exclude<PrayerViewId, 'rosario'>): string {
+  return prayer === 'pentecostes' ? 'pentecostes-1' : 'humildad-intro';
+}
 
 function getInitialTheme(): Theme {
   try {
@@ -79,6 +113,128 @@ function ThemeToggle({
   );
 }
 
+function PrayerIcon({ id, className = 'h-3.5 w-3.5' }: { id: PrayerViewId; className?: string }) {
+  if (id === 'rosario') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className={className}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 3v18M7 8.5h10" />
+      </svg>
+    );
+  }
+  if (id === 'pentecostes') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className={className}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 3c2.5 3.2 5 6 5 10a5 5 0 0 1-10 0c0-2.5 1.2-4.6 2.6-6.2.3 1.4 1.1 2.2 2.2 2.6C11.3 7.2 11.4 5 12 3z" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={className}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M12 20.25S4.5 15.4 4.5 9.6A4.1 4.1 0 0 1 8.6 5.5c1.5 0 2.7.8 3.4 2 .7-1.2 1.9-2 3.4-2a4.1 4.1 0 0 1 4.1 4.1c0 5.8-7.5 10.65-7.5 10.65z" />
+    </svg>
+  );
+}
+
+function PrayerSwitcher({
+  activePrayer,
+  onSelect,
+}: {
+  activePrayer: PrayerViewId;
+  onSelect: (id: PrayerViewId) => void;
+}) {
+  const tabRefs = useRef<Partial<Record<PrayerViewId, HTMLButtonElement | null>>>({});
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLButtonElement>, currentIndex: number) => {
+    const count = PRAYER_NAV_ITEMS.length;
+    let nextIndex: number | null = null;
+
+    if (e.key === 'ArrowRight') {
+      nextIndex = (currentIndex + 1) % count;
+    } else if (e.key === 'ArrowLeft') {
+      nextIndex = (currentIndex - 1 + count) % count;
+    } else if (e.key === 'Home') {
+      nextIndex = 0;
+    } else if (e.key === 'End') {
+      nextIndex = count - 1;
+    }
+
+    if (nextIndex !== null) {
+      e.preventDefault();
+      const target = PRAYER_NAV_ITEMS[nextIndex];
+      onSelect(target.id);
+      tabRefs.current[target.id]?.focus();
+    }
+  };
+
+  return (
+    <nav
+      aria-label="Seleccionar oración"
+      className="sticky top-0 z-20 -mx-5 border-b border-line/60 bg-bg/95 px-5 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md sm:-mx-6 sm:px-6"
+    >
+      <div
+        role="tablist"
+        aria-label="Oraciones"
+        className="grid grid-cols-3 gap-1 rounded-2xl border border-line/80 bg-surface p-1"
+      >
+        {PRAYER_NAV_ITEMS.map((item, idx) => {
+          const isSelected = activePrayer === item.id;
+          return (
+            <button
+              key={item.id}
+              ref={(el) => {
+                tabRefs.current[item.id] = el;
+              }}
+              type="button"
+              role="tab"
+              id={`tab-${item.id}`}
+              aria-selected={isSelected}
+              aria-controls={`panel-${item.id}`}
+              tabIndex={isSelected ? 0 : -1}
+              onClick={() => onSelect(item.id)}
+              onKeyDown={(e) => handleKeyDown(e, idx)}
+              className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 font-sans text-[0.72rem] tracking-wide transition-colors duration-200 sm:flex-row sm:gap-1.5 sm:text-xs ${
+                isSelected
+                  ? 'border-accent/65 bg-elevated font-medium text-accent'
+                  : 'border-transparent text-muted hover:text-ink'
+              }`}
+            >
+              <PrayerIcon id={item.id} className="h-3.5 w-3.5 shrink-0" />
+              <span className="truncate">{item.shortLabel}</span>
+            </button>
+          );
+        })}
+      </div>
+    </nav>
+  );
+}
+
 const INITIAL_ITEMS = [
   { step: 'inicio-senal', prayer: PRAYERS.senal, note: undefined },
   { step: 'inicio-credo', prayer: PRAYERS.credo, note: undefined },
@@ -86,7 +242,7 @@ const INITIAL_ITEMS = [
   {
     step: 'inicio-avemarias',
     prayer: { ...PRAYERS.avemaria, title: 'Tres Avemarías' },
-    note: 'Tres veces',
+    note: 'Por la fe, la esperanza y la caridad',
   },
   { step: 'inicio-gloria', prayer: PRAYERS.gloria, note: undefined },
 ] as const;
@@ -119,21 +275,23 @@ function PrayerBlock({
   prayer,
   note,
   compact = false,
+  headingLevel: Heading = 'h3',
 }: {
   prayer: Prayer;
   note?: string;
   compact?: boolean;
+  headingLevel?: 'h3' | 'h4';
 }) {
   return (
     <div>
       <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-        <h4
+        <Heading
           className={`font-serif font-normal tracking-wide text-accent ${
             compact ? 'text-[1.05rem]' : 'text-[1.15rem]'
           }`}
         >
           {prayer.title}
-        </h4>
+        </Heading>
         {note && <span className="font-serif text-sm italic text-muted">· {note}</span>}
       </div>
       <div className="mt-2.5 space-y-3.5 text-[1.125rem] leading-[1.82] text-ink">
@@ -197,6 +355,7 @@ function MysteryItem({
           <div className="pb-3">
             <button
               type="button"
+              aria-expanded={true}
               onClick={(e) => {
                 e.stopPropagation();
                 setShowPrayers(false);
@@ -207,16 +366,16 @@ function MysteryItem({
             </button>
           </div>
           <div className="py-4">
-            <PrayerBlock prayer={PRAYERS.padrenuestro} compact />
+            <PrayerBlock prayer={PRAYERS.padrenuestro} compact headingLevel="h4" />
           </div>
           <div className="py-4">
-            <PrayerBlock prayer={PRAYERS.avemaria} note="Se repite diez veces" compact />
+            <PrayerBlock prayer={PRAYERS.avemaria} note="Se repite diez veces" compact headingLevel="h4" />
           </div>
           <div className="py-4">
-            <PrayerBlock prayer={PRAYERS.gloria} compact />
+            <PrayerBlock prayer={PRAYERS.gloria} compact headingLevel="h4" />
           </div>
           <div className="pt-4">
-            <PrayerBlock prayer={PRAYERS.fatima} note="Opcional" compact />
+            <PrayerBlock prayer={PRAYERS.fatima} note="Opcional" compact headingLevel="h4" />
           </div>
         </div>
       ) : (
@@ -226,6 +385,7 @@ function MysteryItem({
           </p>
           <button
             type="button"
+            aria-expanded={false}
             onClick={(e) => {
               e.stopPropagation();
               setShowPrayers(true);
@@ -240,10 +400,301 @@ function MysteryItem({
   );
 }
 
+function RosaryView({
+  mysteries,
+  activeStep,
+  onSelectStep,
+}: {
+  mysteries: Mystery[];
+  activeStep: string;
+  onSelectStep: (step: string) => void;
+}) {
+  return (
+    <>
+      <section aria-labelledby="inicio" className="mt-10">
+        <SectionTitle id="inicio">Oraciones iniciales</SectionTitle>
+        <div className="mt-5 space-y-3.5">
+          {INITIAL_ITEMS.map(({ step, prayer, note }) => {
+            const isActive = activeStep === step;
+            return (
+              <article
+                key={step}
+                data-step={step}
+                data-active={isActive}
+                onClick={() => onSelectStep(step)}
+                className={`rounded-xl border px-5 py-5 transition-colors duration-300 sm:px-7 sm:py-6 ${
+                  isActive ? 'border-accent/65 bg-elevated' : 'border-line/70 bg-surface'
+                }`}
+              >
+                <PrayerBlock prayer={prayer} note={note} />
+              </article>
+            );
+          })}
+        </div>
+      </section>
+
+      <section aria-labelledby="misterios" className="mt-12">
+        <SectionTitle id="misterios">Los cinco misterios</SectionTitle>
+        <div className="mt-5 space-y-4">
+          {mysteries.map((m, i) => {
+            const step = `misterio-${i + 1}`;
+            return (
+              <MysteryItem
+                key={m.name}
+                step={step}
+                number={i + 1}
+                mystery={m}
+                active={activeStep === step}
+                onSelect={() => onSelectStep(step)}
+              />
+            );
+          })}
+        </div>
+      </section>
+
+      <section aria-labelledby="final" className="mt-12">
+        <SectionTitle id="final">Oraciones finales</SectionTitle>
+        <article
+          data-step="final"
+          data-active={activeStep === 'final'}
+          onClick={() => onSelectStep('final')}
+          className={`mt-5 divide-y divide-line/60 rounded-xl border px-5 transition-colors duration-300 sm:px-7 ${
+            activeStep === 'final' ? 'border-accent/65 bg-elevated' : 'border-line/70 bg-surface'
+          }`}
+        >
+          <div className="py-5">
+            <PrayerBlock prayer={PRAYERS.salve} />
+          </div>
+          <div className="py-5">
+            <PrayerBlock prayer={PRAYERS.oracionFinal} />
+          </div>
+          <div className="py-5">
+            <PrayerBlock prayer={PRAYERS.senal} />
+          </div>
+        </article>
+      </section>
+    </>
+  );
+}
+
+function PentecostView({
+  activeStep,
+  onSelectStep,
+}: {
+  activeStep: string;
+  onSelectStep: (step: string) => void;
+}) {
+  return (
+    <section aria-labelledby="secuencia-pentecostes" className="mt-10">
+      <SectionTitle id="secuencia-pentecostes">Himno al Espíritu Santo</SectionTitle>
+      <div className="mt-5 space-y-4">
+        {PENTECOST_SEQUENCE.map((stanza) => {
+          const isActive = activeStep === stanza.step;
+          return (
+            <article
+              key={stanza.step}
+              data-step={stanza.step}
+              data-active={isActive}
+              onClick={() => onSelectStep(stanza.step)}
+              className={`rounded-xl border px-5 py-5 transition-colors duration-300 sm:px-7 sm:py-6 ${
+                isActive ? 'border-accent/65 bg-elevated' : 'border-line/70 bg-surface'
+              }`}
+            >
+              <span className="font-sans text-[0.65rem] uppercase tracking-[0.28em] text-accent">
+                Estrofa {stanza.roman}
+              </span>
+              <div className="mt-3 space-y-1 text-[1.125rem] leading-[1.85] text-ink">
+                {stanza.lines.map((line) => (
+                  <p key={line} className="[overflow-wrap:anywhere]">
+                    {line}
+                  </p>
+                ))}
+              </div>
+              {stanza.amen && (
+                <p className="mt-4 font-serif text-[1.1rem] italic text-accent">Amén.</p>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function LitanyGroupCard({
+  group,
+  isActive,
+  onSelect,
+  className = '',
+}: {
+  group: LitanyGroup;
+  isActive: boolean;
+  onSelect: () => void;
+  className?: string;
+}) {
+  return (
+    <article
+      data-step={group.step}
+      data-active={isActive}
+      onClick={onSelect}
+      className={`rounded-xl border px-5 py-5 transition-colors duration-300 sm:px-7 sm:py-6 ${
+        isActive ? 'border-accent/65 bg-elevated' : 'border-line/70 bg-surface'
+      } ${className}`}
+    >
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+        <h3 className="font-serif text-[1.15rem] font-normal tracking-wide text-accent">
+          {group.title}
+        </h3>
+        <span className="font-serif text-sm italic text-muted">
+          Se repite: «{group.response.replace(/\.$/, '')}»
+        </span>
+      </div>
+
+      <ul className="mt-4 divide-y divide-line/50">
+        {group.items.map((item, idx) => (
+          <li
+            key={item}
+            className="py-2.5 text-[1.1rem] leading-[1.68] text-ink first:pt-0 last:pb-0 [overflow-wrap:anywhere]"
+          >
+            <span>{item}</span>
+            {idx === 0 && (
+              <span className="ml-1.5 font-serif italic text-accent/90">{group.response}</span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </article>
+  );
+}
+
+function HumilityLitanyView({
+  activeStep,
+  onSelectStep,
+}: {
+  activeStep: string;
+  onSelectStep: (step: string) => void;
+}) {
+  const { opening, groups, closingPrayer } = LITANY_OF_HUMILITY;
+  const [deseo, temor, desearlo] = groups;
+
+  return (
+    <>
+      <section aria-labelledby="humildad-invocacion" className="mt-10">
+        <SectionTitle id="humildad-invocacion">Invocación</SectionTitle>
+        <article
+          data-step={opening.step}
+          data-active={activeStep === opening.step}
+          onClick={() => onSelectStep(opening.step)}
+          className={`mt-5 rounded-xl border px-5 py-5 transition-colors duration-300 sm:px-7 sm:py-6 ${
+            activeStep === opening.step ? 'border-accent/65 bg-elevated' : 'border-line/70 bg-surface'
+          }`}
+        >
+          <p className="text-[1.125rem] leading-[1.8] text-ink">{opening.invocation}</p>
+          <p className="mt-1.5 font-serif text-[1.05rem] italic text-accent">{opening.response}</p>
+        </article>
+      </section>
+
+      <section aria-labelledby={deseo.sectionId} className="mt-12">
+        <SectionTitle id={deseo.sectionId!}>{deseo.sectionTitle!}</SectionTitle>
+        <div className="mt-5 space-y-4">
+          <LitanyGroupCard
+            group={deseo}
+            isActive={activeStep === deseo.step}
+            onSelect={() => onSelectStep(deseo.step)}
+          />
+          <LitanyGroupCard
+            group={temor}
+            isActive={activeStep === temor.step}
+            onSelect={() => onSelectStep(temor.step)}
+          />
+        </div>
+      </section>
+
+      <section aria-labelledby={desearlo.sectionId} className="mt-12">
+        <SectionTitle id={desearlo.sectionId!}>{desearlo.sectionTitle!}</SectionTitle>
+        <LitanyGroupCard
+          group={desearlo}
+          isActive={activeStep === desearlo.step}
+          onSelect={() => onSelectStep(desearlo.step)}
+          className="mt-5"
+        />
+      </section>
+
+      <section aria-labelledby="humildad-oracion" className="mt-12">
+        <SectionTitle id="humildad-oracion">Oración</SectionTitle>
+        <article
+          data-step={closingPrayer.step}
+          data-active={activeStep === closingPrayer.step}
+          onClick={() => onSelectStep(closingPrayer.step)}
+          className={`mt-5 rounded-xl border px-5 py-5 transition-colors duration-300 sm:px-7 sm:py-6 ${
+            activeStep === closingPrayer.step
+              ? 'border-accent/65 bg-elevated'
+              : 'border-line/70 bg-surface'
+          }`}
+        >
+          <PrayerBlock
+            prayer={{
+              id: 'oracionFinal',
+              title: closingPrayer.title,
+              paragraphs: [closingPrayer.text],
+            }}
+          />
+        </article>
+      </section>
+    </>
+  );
+}
+
+function OtherPrayersFooter({
+  activePrayer,
+  todayTitle,
+  onSelect,
+}: {
+  activePrayer: PrayerViewId;
+  todayTitle: string;
+  onSelect: (id: PrayerViewId) => void;
+}) {
+  const others = PRAYER_NAV_ITEMS.filter((item) => item.id !== activePrayer);
+
+  return (
+    <section aria-labelledby="otras-oraciones" className="mt-12">
+      <SectionTitle id="otras-oraciones">Otras oraciones</SectionTitle>
+      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {others.map((item) => {
+          const subtitle = item.id === 'rosario' ? todayTitle : item.subtitle;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onSelect(item.id)}
+              className="group flex items-center justify-between gap-3 rounded-xl border border-line/70 bg-surface px-4 py-3.5 text-left transition-colors duration-200 hover:border-accent/60 active:scale-[0.99]"
+            >
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-accent">
+                  <PrayerIcon id={item.id} className="h-3.5 w-3.5 shrink-0" />
+                  <span className="truncate font-serif text-[1rem] text-ink">{item.title}</span>
+                </div>
+                <p className="mt-0.5 truncate font-serif text-sm italic text-muted">{subtitle}</p>
+              </div>
+              <span
+                aria-hidden="true"
+                className="shrink-0 font-sans text-sm text-accent transition-transform duration-200 group-hover:translate-x-0.5"
+              >
+                →
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 export default function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [today, setToday] = useState(() => getTodayRosary());
-  const [activeStep, setActiveStep] = useState<string>(() => {
+  const [activePrayer, setActivePrayer] = useState<PrayerViewId>(getInitialPrayer);
+  const [rosaryStep, setRosaryStep] = useState<string>(() => {
     const d = getTodayRosary();
     purgeOtherDays(d.key);
     try {
@@ -251,6 +702,10 @@ export default function App() {
     } catch {
       return 'inicio-senal';
     }
+  });
+  const [devotionStep, setDevotionStep] = useState<string>(() => {
+    const initial = getInitialPrayer();
+    return initial === 'rosario' ? 'pentecostes-1' : getDefaultDevotionStep(initial);
   });
 
   useEffect(() => {
@@ -285,12 +740,38 @@ export default function App() {
   };
 
   useEffect(() => {
+    try {
+      localStorage.setItem(ACTIVE_PRAYER_STORAGE_KEY, activePrayer);
+    } catch {
+      // ignorar
+    }
+    const targetHash = `#${activePrayer}`;
+    if (window.location.hash !== targetHash) {
+      window.history.replaceState(null, '', targetHash);
+    }
+  }, [activePrayer]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      const fromHash = getPrayerFromHash();
+      if (fromHash) {
+        setActivePrayer(fromHash);
+        if (fromHash !== 'rosario') {
+          setDevotionStep(getDefaultDevotionStep(fromHash));
+        }
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
     const check = () => {
       const next = getTodayRosary();
       setToday((prev) => {
         if (prev.key === next.key) return prev;
         purgeOtherDays(next.key);
-        setActiveStep('inicio-senal');
+        setRosaryStep('inicio-senal');
         return next;
       });
     };
@@ -306,11 +787,22 @@ export default function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(`${STORAGE_PREFIX}${today.key}`, activeStep);
+      localStorage.setItem(`${STORAGE_PREFIX}${today.key}`, rosaryStep);
     } catch {
       // ignorar
     }
-  }, [today.key, activeStep]);
+  }, [today.key, rosaryStep]);
+
+  useEffect(() => {
+    if (activePrayer === 'rosario' && rosaryStep && rosaryStep !== 'inicio-senal') {
+      const savedEl = document.querySelector<HTMLElement>(`[data-step="${rosaryStep}"]`);
+      if (savedEl) {
+        savedEl.scrollIntoView({ block: 'center' });
+      }
+    }
+    // Solo al montar la aplicación para retomar el progreso del día en el Rosario
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     let ticking = false;
@@ -319,25 +811,44 @@ export default function App() {
       const blocks = Array.from(document.querySelectorAll<HTMLElement>('[data-step]'));
       if (blocks.length === 0) return;
 
-      const focusY = window.innerHeight * 0.36;
-      let best = blocks[0];
-      let bestDist = Infinity;
+      let chosen: string | undefined;
 
-      for (const el of blocks) {
-        const rect = el.getBoundingClientRect();
-        if (rect.top <= focusY && rect.bottom >= focusY) {
-          best = el;
-          break;
+      if (window.scrollY <= 16) {
+        chosen = blocks[0].dataset.step;
+      } else if (
+        window.innerHeight + window.scrollY >=
+        document.documentElement.scrollHeight - 24
+      ) {
+        chosen = blocks[blocks.length - 1].dataset.step;
+      } else {
+        const focusY = window.innerHeight * 0.36;
+        let best = blocks[0];
+        let bestDist = Infinity;
+
+        for (const el of blocks) {
+          const rect = el.getBoundingClientRect();
+          if (rect.top <= focusY && rect.bottom >= focusY) {
+            best = el;
+            break;
+          }
+          const dist = Math.min(Math.abs(rect.top - focusY), Math.abs(rect.bottom - focusY));
+          if (dist < bestDist) {
+            bestDist = dist;
+            best = el;
+          }
         }
-        const dist = Math.min(Math.abs(rect.top - focusY), Math.abs(rect.bottom - focusY));
-        if (dist < bestDist) {
-          bestDist = dist;
-          best = el;
-        }
+        chosen = best.dataset.step;
       }
 
-      const step = best.dataset.step;
-      if (step) setActiveStep(step);
+      if (!chosen) return;
+
+      if (activePrayer === 'rosario') {
+        if (!chosen.startsWith('pentecostes-') && !chosen.startsWith('humildad-')) {
+          setRosaryStep(chosen);
+        }
+      } else {
+        setDevotionStep(chosen);
+      }
     };
 
     const onScroll = () => {
@@ -349,11 +860,42 @@ export default function App() {
 
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, []);
+  }, [activePrayer]);
+
+  const selectPrayer = (next: PrayerViewId) => {
+    if (next === activePrayer) {
+      const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
+      return;
+    }
+
+    setActivePrayer(next);
+
+    if (next !== 'rosario') {
+      setDevotionStep(getDefaultDevotionStep(next));
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+
+    window.requestAnimationFrame(() => {
+      if (rosaryStep && rosaryStep !== 'inicio-senal') {
+        const savedEl = document.querySelector<HTMLElement>(`[data-step="${rosaryStep}"]`);
+        if (savedEl) {
+          savedEl.scrollIntoView({ block: 'center' });
+          return;
+        }
+      }
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    });
+  };
+
+  const activeNavItem = PRAYER_NAV_ITEMS.find((item) => item.id === activePrayer)!;
+  const headerSubtitle = activePrayer === 'rosario' ? today.label : activeNavItem.subtitle;
+  const headerTitle = activePrayer === 'rosario' ? today.set.title : activeNavItem.title;
 
   return (
     <main className="mx-auto w-full max-w-[38rem] px-5 pb-24 pt-8 sm:px-6 sm:pt-12">
-      <header className="border-b border-line/60 pb-6 pt-1 text-center">
+      <header className="pb-5 pt-1 text-center">
         <div className="mb-3 flex items-center justify-end">
           <ThemeToggle theme={theme} onToggle={toggleTheme} />
         </div>
@@ -375,74 +917,41 @@ export default function App() {
           </p>
         </div>
 
-        <p className="font-serif text-[0.95rem] italic text-muted">{today.label}</p>
+        <p className="font-serif text-[0.95rem] italic text-muted">{headerSubtitle}</p>
         <h1 className="mt-1 font-serif text-[1.15rem] font-normal tracking-wide text-ink">
-          {today.set.title}
+          {headerTitle}
         </h1>
       </header>
 
-      <section aria-labelledby="inicio" className="mt-10">
-        <SectionTitle id="inicio">Oraciones iniciales</SectionTitle>
-        <div className="mt-5 space-y-3.5">
-          {INITIAL_ITEMS.map(({ step, prayer, note }) => {
-            const isActive = activeStep === step;
-            return (
-              <article
-                key={step}
-                data-step={step}
-                data-active={isActive}
-                onClick={() => setActiveStep(step)}
-                className={`rounded-xl border px-5 py-5 transition-colors duration-300 sm:px-7 sm:py-6 ${
-                  isActive ? 'border-accent/65 bg-elevated' : 'border-line/70 bg-surface'
-                }`}
-              >
-                <PrayerBlock prayer={prayer} note={note} />
-              </article>
-            );
-          })}
-        </div>
-      </section>
+      <PrayerSwitcher activePrayer={activePrayer} onSelect={selectPrayer} />
 
-      <section aria-labelledby="misterios" className="mt-12">
-        <SectionTitle id="misterios">Los cinco misterios</SectionTitle>
-        <div className="mt-5 space-y-4">
-          {today.set.mysteries.map((m, i) => {
-            const step = `misterio-${i + 1}`;
-            return (
-              <MysteryItem
-                key={m.name}
-                step={step}
-                number={i + 1}
-                mystery={m}
-                active={activeStep === step}
-                onSelect={() => setActiveStep(step)}
-              />
-            );
-          })}
-        </div>
-      </section>
+      <div
+        key={activePrayer}
+        role="tabpanel"
+        id={`panel-${activePrayer}`}
+        aria-labelledby={`tab-${activePrayer}`}
+        className="prayer-panel"
+      >
+        {activePrayer === 'rosario' && (
+          <RosaryView
+            mysteries={today.set.mysteries}
+            activeStep={rosaryStep}
+            onSelectStep={setRosaryStep}
+          />
+        )}
+        {activePrayer === 'pentecostes' && (
+          <PentecostView activeStep={devotionStep} onSelectStep={setDevotionStep} />
+        )}
+        {activePrayer === 'humildad' && (
+          <HumilityLitanyView activeStep={devotionStep} onSelectStep={setDevotionStep} />
+        )}
+      </div>
 
-      <section aria-labelledby="final" className="mt-12">
-        <SectionTitle id="final">Oraciones finales</SectionTitle>
-        <article
-          data-step="final"
-          data-active={activeStep === 'final'}
-          onClick={() => setActiveStep('final')}
-          className={`mt-5 divide-y divide-line/60 rounded-xl border px-5 transition-colors duration-300 sm:px-7 ${
-            activeStep === 'final' ? 'border-accent/65 bg-elevated' : 'border-line/70 bg-surface'
-          }`}
-        >
-          <div className="py-5">
-            <PrayerBlock prayer={PRAYERS.salve} />
-          </div>
-          <div className="py-5">
-            <PrayerBlock prayer={PRAYERS.oracionFinal} />
-          </div>
-          <div className="py-5">
-            <PrayerBlock prayer={PRAYERS.senal} />
-          </div>
-        </article>
-      </section>
+      <OtherPrayersFooter
+        activePrayer={activePrayer}
+        todayTitle={today.set.title}
+        onSelect={selectPrayer}
+      />
 
       <footer className="mt-14 border-t border-line/50 pt-6 text-center">
         <div className="flex items-center justify-center">

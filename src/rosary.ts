@@ -210,12 +210,14 @@ export const MYSTERY_SETS: Record<MysterySetId, MysterySet> = {
       },
       {
         name: 'La Asunción de María',
+        reference: 'Lc 1, 48-49 · Ap 11, 19',
         reflection:
           'La Iglesia cree que María, al terminar su vida, fue llevada en cuerpo y alma a la gloria de Dios. Es la primera en alcanzar lo que a todos nos espera.',
         question: '¿Vivo con la mirada puesta en el cielo al que estoy llamado?',
       },
       {
         name: 'La Coronación de María',
+        reference: 'Ap 12, 1',
         reflection:
           'La Iglesia contempla a María junto a su Hijo, asociada a su gloria como Madre y Reina de misericordia. Quien se fio de Dios hasta la cruz participa de su alegría.',
         question: '¿Qué pido hoy a María para mí y para quienes quiero?',
@@ -265,58 +267,44 @@ export const MYSTERY_SETS: Record<MysterySetId, MysterySet> = {
   },
 };
 
-const TIME_ZONE = 'Europe/Madrid';
 type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 
-const WEEKDAY_INDEX: Record<string, Weekday> = {
-  Sun: 0,
-  Mon: 1,
-  Tue: 2,
-  Wed: 3,
-  Thu: 4,
-  Fri: 5,
-  Sat: 6,
-};
-
 const SET_BY_WEEKDAY: Record<Weekday, MysterySetId> = {
-  0: 'gloriosos',
-  1: 'gozosos',
-  2: 'dolorosos',
-  3: 'gloriosos',
-  4: 'luminosos',
-  5: 'dolorosos',
-  6: 'gozosos',
+  0: 'gloriosos', // Domingo
+  1: 'gozosos',   // Lunes
+  2: 'dolorosos', // Martes
+  3: 'gloriosos', // Miércoles
+  4: 'luminosos', // Jueves
+  5: 'dolorosos', // Viernes
+  6: 'gozosos',   // Sábado
 };
-
-const partsFormatter = new Intl.DateTimeFormat('en-US', {
-  timeZone: TIME_ZONE,
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  weekday: 'short',
-});
 
 const weekdayFormatter = new Intl.DateTimeFormat('es-ES', {
-  timeZone: TIME_ZONE,
   weekday: 'long',
 });
 
 const dayMonthFormatter = new Intl.DateTimeFormat('es-ES', {
-  timeZone: TIME_ZONE,
   day: 'numeric',
   month: 'long',
 });
 
-export function getTodayRosary(now: Date = new Date()) {
-  const parts: Record<string, string> = {};
-  for (const p of partsFormatter.formatToParts(now)) parts[p.type] = p.value;
+export interface TodayRosary {
+  key: string;
+  label: string;
+  set: MysterySet;
+}
 
-  const weekday = WEEKDAY_INDEX[parts.weekday];
+export function getTodayRosary(now: Date = new Date()): TodayRosary {
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, '0');
+  const day = String(now.getDate()).padStart(2, '0');
+  const weekday = now.getDay() as Weekday;
+
   const weekdayName = weekdayFormatter.format(now);
   const capitalized = weekdayName.charAt(0).toUpperCase() + weekdayName.slice(1);
 
   return {
-    key: `${parts.year}-${parts.month}-${parts.day}`,
+    key: `${year}-${month}-${day}`,
     label: `${capitalized}, ${dayMonthFormatter.format(now)}`,
     set: MYSTERY_SETS[SET_BY_WEEKDAY[weekday]],
   };
