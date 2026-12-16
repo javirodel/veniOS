@@ -196,7 +196,7 @@ function PrayerSwitcher({
   return (
     <nav
       aria-label="Seleccionar oración"
-      className="sticky top-0 z-20 -mx-5 border-b border-line/60 bg-bg/95 px-5 pb-3 pt-[max(0.75rem,env(safe-area-inset-top))] backdrop-blur-md sm:-mx-6 sm:px-6"
+      className="sticky top-0 z-20 -mx-5 border-b border-line/60 bg-bg px-5 pb-3.5 pt-[calc(env(safe-area-inset-top)+1.25rem)] sm:-mx-6 sm:px-6"
     >
       <div
         role="tablist"
