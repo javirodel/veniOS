@@ -164,9 +164,13 @@ function PrayerIcon({ id, className = 'h-3.5 w-3.5' }: { id: PrayerViewId; class
 
 function PrayerSwitcher({
   activePrayer,
+  visible,
+  onReveal,
   onSelect,
 }: {
   activePrayer: PrayerViewId;
+  visible: boolean;
+  onReveal: () => void;
   onSelect: (id: PrayerViewId) => void;
 }) {
   const tabRefs = useRef<Partial<Record<PrayerViewId, HTMLButtonElement | null>>>({});
@@ -196,7 +200,10 @@ function PrayerSwitcher({
   return (
     <nav
       aria-label="Seleccionar oración"
-      className="sticky top-0 z-20 -mx-5 border-b border-line/60 bg-bg px-5 pb-3.5 pt-[calc(env(safe-area-inset-top)+1.25rem)] sm:-mx-6 sm:px-6"
+      onFocus={onReveal}
+      className={`sticky top-0 z-20 -mx-5 border-b border-line/60 bg-bg px-5 pb-3.5 pt-[calc(env(safe-area-inset-top)+1.25rem)] transition-transform duration-300 ease-out sm:-mx-6 sm:px-6 ${
+        visible ? 'translate-y-0' : '-translate-y-full pointer-events-none'
+      }`}
     >
       <div
         role="tablist"
@@ -707,6 +714,8 @@ export default function App() {
     const initial = getInitialPrayer();
     return initial === 'rosario' ? 'pentecostes-1' : getDefaultDevotionStep(initial);
   });
+  const [navVisible, setNavVisible] = useState(true);
+  const scrollStateRef = useRef({ lastY: 0, accum: 0, suppressUntil: 0 });
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -806,19 +815,44 @@ export default function App() {
 
   useEffect(() => {
     let ticking = false;
+    scrollStateRef.current.lastY = Math.max(0, window.scrollY);
+    scrollStateRef.current.accum = 0;
+
     const updateOnScroll = () => {
       ticking = false;
+
+      const y = Math.max(0, window.scrollY);
+      const atBottom =
+        window.innerHeight + y >= document.documentElement.scrollHeight - 24;
+      const state = scrollStateRef.current;
+
+      if (Date.now() < state.suppressUntil) {
+        state.lastY = y;
+        state.accum = 0;
+      } else if (y <= 120) {
+        setNavVisible(true);
+        state.lastY = y;
+        state.accum = 0;
+      } else {
+        const dy = y - state.lastY;
+        state.accum = dy * state.accum >= 0 ? state.accum + dy : dy;
+        state.lastY = y;
+
+        if (state.accum > 28 && !atBottom) {
+          setNavVisible(false);
+        } else if (state.accum < -18) {
+          setNavVisible(true);
+        }
+      }
+
       const blocks = Array.from(document.querySelectorAll<HTMLElement>('[data-step]'));
       if (blocks.length === 0) return;
 
       let chosen: string | undefined;
 
-      if (window.scrollY <= 16) {
+      if (y <= 16) {
         chosen = blocks[0].dataset.step;
-      } else if (
-        window.innerHeight + window.scrollY >=
-        document.documentElement.scrollHeight - 24
-      ) {
+      } else if (atBottom) {
         chosen = blocks[blocks.length - 1].dataset.step;
       } else {
         const focusY = window.innerHeight * 0.36;
@@ -863,6 +897,9 @@ export default function App() {
   }, [activePrayer]);
 
   const selectPrayer = (next: PrayerViewId) => {
+    setNavVisible(true);
+    scrollStateRef.current.suppressUntil = Date.now() + 450;
+
     if (next === activePrayer) {
       const prefersReduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
       window.scrollTo({ top: 0, behavior: prefersReduced ? 'auto' : 'smooth' });
@@ -923,7 +960,12 @@ export default function App() {
         </h1>
       </header>
 
-      <PrayerSwitcher activePrayer={activePrayer} onSelect={selectPrayer} />
+      <PrayerSwitcher
+        activePrayer={activePrayer}
+        visible={navVisible}
+        onReveal={() => setNavVisible(true)}
+        onSelect={selectPrayer}
+      />
 
       <div
         key={activePrayer}
