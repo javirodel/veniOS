@@ -6,7 +6,7 @@ import { VitePWA } from 'vite-plugin-pwa';
 export default defineConfig({
   base: './',
   build: {
-    outDir: 'docs',
+    outDir: 'dist',
     sourcemap: false,
   },
   plugins: [
@@ -16,10 +16,10 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg', 'apple-touch-icon.png'],
       manifest: {
-        name: 'Catholic OS',
-        short_name: 'Catholic OS',
+        name: 'Veni',
+        short_name: 'Veni',
         description:
-          'Devocionario católico sencillo y sin conexión: Santo Rosario, Secuencia de Pentecostés y Letanías de la Humildad.',
+          'Devocionario digital minimalista y sin conexión: Santo Rosario, Secuencia de Pentecostés, Letanías de la Humildad y tus propias oraciones.',
         lang: 'es-ES',
         start_url: './',
         scope: './',

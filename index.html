@@ -8,7 +8,7 @@
     <script>
       (function() {
         try {
-          var t = localStorage.getItem('catholic-os:theme') || 'dark';
+          var t = localStorage.getItem('veni:theme') || 'dark';
           document.documentElement.setAttribute('data-theme', t);
           var m = document.getElementById('theme-color-meta');
           if (m) m.content = t === 'light' ? '#f9f8f5' : '#000000';
@@ -17,15 +17,15 @@
     </script>
     <meta
       name="description"
-      content="Devocionario digital minimalista, privado y sin conexión: Santo Rosario, Secuencia de Pentecostés y Letanías de la Humildad."
+      content="Veni: devocionario digital minimalista, privado y sin conexión con el Santo Rosario, Secuencia de Pentecostés, Letanías de la Humildad y soporte para tus propias oraciones."
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="apple-mobile-web-app-title" content="Catholic OS" />
+    <meta name="apple-mobile-web-app-title" content="Veni" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
-    <title>Catholic OS</title>
+    <title>Veni</title>
   </head>
   <body>
     <div id="root"></div>

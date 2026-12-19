@@ -1,4 +1,4 @@
-export type PrayerViewId = 'rosario' | 'pentecostes' | 'humildad';
+export type PrayerViewId = 'rosario' | 'pentecostes' | 'humildad' | 'propias';
 
 export interface PrayerNavItem {
   id: PrayerViewId;
@@ -25,6 +25,12 @@ export const PRAYER_NAV_ITEMS: readonly PrayerNavItem[] = [
     shortLabel: 'Humildad',
     title: 'Letanías de la Humildad',
     subtitle: 'Cardenal Rafael Merry del Val',
+  },
+  {
+    id: 'propias',
+    shortLabel: 'Propias',
+    title: 'Oraciones propias',
+    subtitle: 'Tu devocionario personal',
   },
 ] as const;
 

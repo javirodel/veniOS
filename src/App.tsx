@@ -1,5 +1,15 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import {
+  CUSTOM_PRAYERS_STORAGE_KEY,
+  CUSTOM_PRAYER_ID_PATTERN,
+  loadCustomPrayers,
+  materializeDrafts,
+  saveCustomPrayers,
+  type CustomPrayer,
+  type CustomPrayerDraft,
+} from './customPrayers';
+import { CustomPrayerReaderView, CustomPrayersLibraryView } from './CustomPrayersView';
+import {
   LITANY_OF_HUMILITY,
   PENTECOST_SEQUENCE,
   PRAYER_NAV_ITEMS,
@@ -8,37 +18,63 @@ import {
 } from './devotions';
 import { getTodayRosary, PRAYERS, type Mystery, type Prayer } from './rosary';
 
-const STORAGE_PREFIX = 'catholic-os:rosario:';
-const THEME_STORAGE_KEY = 'catholic-os:theme';
-const ACTIVE_PRAYER_STORAGE_KEY = 'catholic-os:active-prayer';
+const STORAGE_PREFIX = 'veni:rosario:';
+const THEME_STORAGE_KEY = 'veni:theme';
+const ACTIVE_PRAYER_STORAGE_KEY = 'veni:active-prayer';
 const ROMAN = ['I', 'II', 'III', 'IV', 'V'] as const;
 
 export type Theme = 'dark' | 'light';
 
 function isPrayerViewId(value: string | null | undefined): value is PrayerViewId {
-  return value === 'rosario' || value === 'pentecostes' || value === 'humildad';
+  return (
+    value === 'rosario' ||
+    value === 'pentecostes' ||
+    value === 'humildad' ||
+    value === 'propias'
+  );
 }
 
-function getPrayerFromHash(): PrayerViewId | null {
+function parseHashLocation(): { view: PrayerViewId; customId: string | null } | null {
   if (typeof window === 'undefined') return null;
   const hash = window.location.hash.replace(/^#/, '');
-  return isPrayerViewId(hash) ? hash : null;
+  if (isPrayerViewId(hash)) {
+    return { view: hash, customId: null };
+  }
+  if (CUSTOM_PRAYER_ID_PATTERN.test(hash)) {
+    return { view: 'propias', customId: hash };
+  }
+  return null;
 }
 
-function getInitialPrayer(): PrayerViewId {
-  const fromHash = getPrayerFromHash();
-  if (fromHash) return fromHash;
+function getInitialLocation(customPrayers: CustomPrayer[]): {
+  view: PrayerViewId;
+  customId: string | null;
+} {
+  const fromHash = parseHashLocation();
+  if (fromHash) {
+    if (fromHash.customId) {
+      const exists = customPrayers.some((p) => p.id === fromHash.customId);
+      return { view: 'propias', customId: exists ? fromHash.customId : null };
+    }
+    return fromHash;
+  }
   try {
     const saved = localStorage.getItem(ACTIVE_PRAYER_STORAGE_KEY);
-    if (isPrayerViewId(saved)) return saved;
+    if (isPrayerViewId(saved)) return { view: saved, customId: null };
+    if (saved && CUSTOM_PRAYER_ID_PATTERN.test(saved)) {
+      const exists = customPrayers.some((p) => p.id === saved);
+      return { view: 'propias', customId: exists ? saved : null };
+    }
   } catch {
     // ignorar
   }
-  return 'rosario';
+  return { view: 'rosario', customId: null };
 }
 
 function getDefaultDevotionStep(prayer: Exclude<PrayerViewId, 'rosario'>): string {
-  return prayer === 'pentecostes' ? 'pentecostes-1' : 'humildad-intro';
+  if (prayer === 'pentecostes') return 'pentecostes-1';
+  if (prayer === 'humildad') return 'humildad-intro';
+  return '';
 }
 
 function getInitialTheme(): Theme {
@@ -146,6 +182,22 @@ function PrayerIcon({ id, className = 'h-3.5 w-3.5' }: { id: PrayerViewId; class
       </svg>
     );
   }
+  if (id === 'humildad') {
+    return (
+      <svg
+        aria-hidden="true"
+        viewBox="0 0 24 24"
+        className={className}
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <path d="M12 20.25S4.5 15.4 4.5 9.6A4.1 4.1 0 0 1 8.6 5.5c1.5 0 2.7.8 3.4 2 .7-1.2 1.9-2 3.4-2a4.1 4.1 0 0 1 4.1 4.1c0 5.8-7.5 10.65-7.5 10.65z" />
+      </svg>
+    );
+  }
   return (
     <svg
       aria-hidden="true"
@@ -157,7 +209,7 @@ function PrayerIcon({ id, className = 'h-3.5 w-3.5' }: { id: PrayerViewId; class
       strokeLinecap="round"
       strokeLinejoin="round"
     >
-      <path d="M12 20.25S4.5 15.4 4.5 9.6A4.1 4.1 0 0 1 8.6 5.5c1.5 0 2.7.8 3.4 2 .7-1.2 1.9-2 3.4-2a4.1 4.1 0 0 1 4.1 4.1c0 5.8-7.5 10.65-7.5 10.65z" />
+      <path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5v16l-6-3.75L6 20.5z" />
     </svg>
   );
 }
@@ -208,7 +260,7 @@ function PrayerSwitcher({
       <div
         role="tablist"
         aria-label="Oraciones"
-        className="grid grid-cols-3 gap-1 rounded-2xl border border-line/80 bg-surface p-1"
+        className="grid grid-cols-4 gap-1 rounded-2xl border border-line/80 bg-surface p-1"
       >
         {PRAYER_NAV_ITEMS.map((item, idx) => {
           const isSelected = activePrayer === item.id;
@@ -226,14 +278,14 @@ function PrayerSwitcher({
               tabIndex={isSelected ? 0 : -1}
               onClick={() => onSelect(item.id)}
               onKeyDown={(e) => handleKeyDown(e, idx)}
-              className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border px-2 py-2 font-sans text-[0.72rem] tracking-wide transition-colors duration-200 sm:flex-row sm:gap-1.5 sm:text-xs ${
+              className={`flex min-h-[44px] flex-col items-center justify-center gap-1 rounded-xl border px-1 py-2 font-sans text-[0.65rem] tracking-wide transition-colors duration-200 sm:flex-row sm:gap-1.5 sm:px-2 sm:text-xs ${
                 isSelected
                   ? 'border-accent/65 bg-elevated font-medium text-accent'
                   : 'border-transparent text-muted hover:text-ink'
               }`}
             >
               <PrayerIcon id={item.id} className="h-3.5 w-3.5 shrink-0" />
-              <span className="truncate">{item.shortLabel}</span>
+              <span className="truncate max-w-full">{item.shortLabel}</span>
             </button>
           );
         })}
@@ -655,10 +707,12 @@ function HumilityLitanyView({
 function OtherPrayersFooter({
   activePrayer,
   todayTitle,
+  customCount,
   onSelect,
 }: {
   activePrayer: PrayerViewId;
   todayTitle: string;
+  customCount: number;
   onSelect: (id: PrayerViewId) => void;
 }) {
   const others = PRAYER_NAV_ITEMS.filter((item) => item.id !== activePrayer);
@@ -668,7 +722,14 @@ function OtherPrayersFooter({
       <SectionTitle id="otras-oraciones">Otras oraciones</SectionTitle>
       <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
         {others.map((item) => {
-          const subtitle = item.id === 'rosario' ? todayTitle : item.subtitle;
+          const subtitle =
+            item.id === 'rosario'
+              ? todayTitle
+              : item.id === 'propias'
+                ? customCount === 0
+                  ? 'Sube tus propios textos'
+                  : `${customCount} ${customCount === 1 ? 'guardada' : 'guardadas'}`
+                : item.subtitle;
           return (
             <button
               key={item.id}
@@ -700,7 +761,12 @@ function OtherPrayersFooter({
 export default function App() {
   const [theme, setTheme] = useState<Theme>(getInitialTheme);
   const [today, setToday] = useState(() => getTodayRosary());
-  const [activePrayer, setActivePrayer] = useState<PrayerViewId>(getInitialPrayer);
+  const [customPrayers, setCustomPrayers] = useState<CustomPrayer[]>(loadCustomPrayers);
+  const [initialLocation] = useState(() => getInitialLocation(customPrayers));
+  const [activePrayer, setActivePrayer] = useState<PrayerViewId>(initialLocation.view);
+  const [selectedCustomId, setSelectedCustomId] = useState<string | null>(
+    initialLocation.customId,
+  );
   const [rosaryStep, setRosaryStep] = useState<string>(() => {
     const d = getTodayRosary();
     purgeOtherDays(d.key);
@@ -711,11 +777,16 @@ export default function App() {
     }
   });
   const [devotionStep, setDevotionStep] = useState<string>(() => {
-    const initial = getInitialPrayer();
-    return initial === 'rosario' ? 'pentecostes-1' : getDefaultDevotionStep(initial);
+    if (initialLocation.view === 'rosario') return 'pentecostes-1';
+    if (initialLocation.view === 'propias' && initialLocation.customId) {
+      return `${initialLocation.customId}-0`;
+    }
+    return getDefaultDevotionStep(initialLocation.view);
   });
   const [navVisible, setNavVisible] = useState(true);
   const scrollStateRef = useRef({ lastY: 0, accum: 0, suppressUntil: 0 });
+  const customPrayersRef = useRef(customPrayers);
+  customPrayersRef.current = customPrayers;
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
@@ -739,6 +810,13 @@ export default function App() {
       if (e.key === THEME_STORAGE_KEY && (e.newValue === 'light' || e.newValue === 'dark')) {
         setTheme(e.newValue);
       }
+      if (e.key === CUSTOM_PRAYERS_STORAGE_KEY) {
+        const next = loadCustomPrayers();
+        setCustomPrayers(next);
+        setSelectedCustomId((prev) =>
+          prev && next.some((p) => p.id === prev) ? prev : null,
+        );
+      }
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
@@ -749,25 +827,34 @@ export default function App() {
   };
 
   useEffect(() => {
+    const activeTarget =
+      activePrayer === 'propias' && selectedCustomId ? selectedCustomId : activePrayer;
     try {
-      localStorage.setItem(ACTIVE_PRAYER_STORAGE_KEY, activePrayer);
+      localStorage.setItem(ACTIVE_PRAYER_STORAGE_KEY, activeTarget);
     } catch {
       // ignorar
     }
-    const targetHash = `#${activePrayer}`;
+    const targetHash = `#${activeTarget}`;
     if (window.location.hash !== targetHash) {
       window.history.replaceState(null, '', targetHash);
     }
-  }, [activePrayer]);
+  }, [activePrayer, selectedCustomId]);
 
   useEffect(() => {
     const onHashChange = () => {
-      const fromHash = getPrayerFromHash();
-      if (fromHash) {
-        setActivePrayer(fromHash);
-        if (fromHash !== 'rosario') {
-          setDevotionStep(getDefaultDevotionStep(fromHash));
-        }
+      const next = parseHashLocation();
+      if (!next) return;
+      if (next.customId) {
+        const exists = customPrayersRef.current.some((p) => p.id === next.customId);
+        setActivePrayer('propias');
+        setSelectedCustomId(exists ? next.customId : null);
+        setDevotionStep(exists ? `${next.customId}-0` : '');
+        return;
+      }
+      setActivePrayer(next.view);
+      setSelectedCustomId(null);
+      if (next.view !== 'rosario') {
+        setDevotionStep(getDefaultDevotionStep(next.view));
       }
     };
     window.addEventListener('hashchange', onHashChange);
@@ -877,7 +964,11 @@ export default function App() {
       if (!chosen) return;
 
       if (activePrayer === 'rosario') {
-        if (!chosen.startsWith('pentecostes-') && !chosen.startsWith('humildad-')) {
+        if (
+          chosen.startsWith('inicio-') ||
+          chosen.startsWith('misterio-') ||
+          chosen === 'final'
+        ) {
           setRosaryStep(chosen);
         }
       } else {
@@ -894,7 +985,7 @@ export default function App() {
 
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
-  }, [activePrayer]);
+  }, [activePrayer, selectedCustomId]);
 
   const selectPrayer = (next: PrayerViewId) => {
     setNavVisible(true);
@@ -907,6 +998,15 @@ export default function App() {
     }
 
     setActivePrayer(next);
+
+    if (next === 'propias') {
+      setSelectedCustomId(null);
+      setDevotionStep('');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+      return;
+    }
+
+    setSelectedCustomId(null);
 
     if (next !== 'rosario') {
       setDevotionStep(getDefaultDevotionStep(next));
@@ -926,9 +1026,65 @@ export default function App() {
     });
   };
 
+  const handleAddCustomDrafts = (
+    drafts: CustomPrayerDraft[],
+  ): { ok: true; added: CustomPrayer[] } | { ok: false; error: string } => {
+    const added = materializeDrafts(drafts, customPrayers);
+    const nextList = [...added, ...customPrayers];
+    const saved = saveCustomPrayers(nextList);
+    if (!saved.ok) {
+      return saved;
+    }
+    setCustomPrayers(nextList);
+    return { ok: true, added };
+  };
+
+  const handleDeleteCustomPrayer = (id: string) => {
+    const nextList = customPrayers.filter((p) => p.id !== id);
+    saveCustomPrayers(nextList);
+    setCustomPrayers(nextList);
+    if (selectedCustomId === id) {
+      setSelectedCustomId(null);
+      setDevotionStep('');
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+  };
+
+  const handleOpenCustomPrayer = (id: string) => {
+    setNavVisible(true);
+    scrollStateRef.current.suppressUntil = Date.now() + 450;
+    setSelectedCustomId(id);
+    setDevotionStep(`${id}-0`);
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const handleBackToCustomLibrary = () => {
+    setNavVisible(true);
+    scrollStateRef.current.suppressUntil = Date.now() + 450;
+    setSelectedCustomId(null);
+    setDevotionStep('');
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  };
+
+  const activeCustomPrayer =
+    activePrayer === 'propias' && selectedCustomId
+      ? (customPrayers.find((p) => p.id === selectedCustomId) ?? null)
+      : null;
+
   const activeNavItem = PRAYER_NAV_ITEMS.find((item) => item.id === activePrayer)!;
-  const headerSubtitle = activePrayer === 'rosario' ? today.label : activeNavItem.subtitle;
-  const headerTitle = activePrayer === 'rosario' ? today.set.title : activeNavItem.title;
+  const headerSubtitle =
+    activePrayer === 'rosario'
+      ? today.label
+      : activeCustomPrayer
+        ? (activeCustomPrayer.subtitle ??
+          (activeCustomPrayer.kind === 'letania' ? 'Letanía propia' : 'Oración propia'))
+        : activeNavItem.subtitle;
+  const headerTitle =
+    activePrayer === 'rosario'
+      ? today.set.title
+      : activeCustomPrayer
+        ? activeCustomPrayer.title
+        : activeNavItem.title;
 
   return (
     <main className="mx-auto w-full max-w-[38rem] px-5 pb-24 pt-8 sm:px-6 sm:pt-12">
@@ -950,12 +1106,12 @@ export default function App() {
             <path d="M12 3v18M6.5 8.5h11" />
           </svg>
           <p className="mt-2 font-sans text-[0.625rem] uppercase tracking-[0.38em] text-accent">
-            Catholic OS
+            Veni
           </p>
         </div>
 
         <p className="font-serif text-[0.95rem] italic text-muted">{headerSubtitle}</p>
-        <h1 className="mt-1 font-serif text-[1.15rem] font-normal tracking-wide text-ink">
+        <h1 className="mt-1 font-serif text-[1.15rem] font-normal tracking-wide text-ink [overflow-wrap:anywhere]">
           {headerTitle}
         </h1>
       </header>
@@ -968,7 +1124,7 @@ export default function App() {
       />
 
       <div
-        key={activePrayer}
+        key={activeCustomPrayer ? activeCustomPrayer.id : activePrayer}
         role="tabpanel"
         id={`panel-${activePrayer}`}
         aria-labelledby={`tab-${activePrayer}`}
@@ -987,11 +1143,29 @@ export default function App() {
         {activePrayer === 'humildad' && (
           <HumilityLitanyView activeStep={devotionStep} onSelectStep={setDevotionStep} />
         )}
+        {activePrayer === 'propias' && activeCustomPrayer && (
+          <CustomPrayerReaderView
+            prayer={activeCustomPrayer}
+            activeStep={devotionStep}
+            onSelectStep={setDevotionStep}
+            onBack={handleBackToCustomLibrary}
+            onDelete={handleDeleteCustomPrayer}
+          />
+        )}
+        {activePrayer === 'propias' && !activeCustomPrayer && (
+          <CustomPrayersLibraryView
+            prayers={customPrayers}
+            onOpenPrayer={handleOpenCustomPrayer}
+            onAddDrafts={handleAddCustomDrafts}
+            onDeletePrayer={handleDeleteCustomPrayer}
+          />
+        )}
       </div>
 
       <OtherPrayersFooter
         activePrayer={activePrayer}
         todayTitle={today.set.title}
+        customCount={customPrayers.length}
         onSelect={selectPrayer}
       />
 
